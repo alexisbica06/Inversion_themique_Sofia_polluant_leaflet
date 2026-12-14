@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title>Inversion thermique et pollution de l’air à Sofia, en Bulgarie, les 1er et 2 décembre 2026</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="data/StationsdemesuredelairEEA_1.js"></script>
+        <script src="data/Stationsmtoofficielles2dc_16.js"></script>
+        <script src="data/Stationsmtoofficielles1erdc_20.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    var img = popup._contentNode.querySelector('td img');
+                    if (img) {
+                        // If already loaded (cache), update immediately
+                        if (img.complete && img.naturalHeight > 0) {
+                            popup.update();
+                        } else {
+                            img.addEventListener('load', function() {
+                                popup.update();
+                            });
+                            img.addEventListener('error', function() {
+                                popup.update();
+                            });
+                        }
+                    }
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var title = new L.Control({'position':'topleft'});
+        title.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info');
+            this.update();
+            return this._div;
+        };
+        title.update = function () {
+            this._div.innerHTML = '<h2>Inversion thermique et pollution de l’air à Sofia, en Bulgarie, les 1er et 2 décembre 2026</h2>';
+        };
+        title.addTo(map);
+        var abstract = new L.Control({'position':'topleft'});
+        abstract.onAdd = function (map) {
+            this._div = L.DomUtil.create('div',
+            'leaflet-control abstract');
+            this._div.id = 'abstract'
+                this._div.setAttribute("onmouseenter", "abstract.show()");
+                this._div.setAttribute("onmouseleave", "abstract.hide()");
+                this.hide();
+                return this._div;
+            };
+            abstract.hide = function () {
+                this._div.classList.remove("abstractUncollapsed");
+                this._div.classList.add("abstract");
+                this._div.innerHTML = 'i'
+            }
+            abstract.show = function () {
+                this._div.classList.remove("abstract");
+                this._div.classList.add("abstractUncollapsed");
+                this._div.innerHTML = 'Deux matins comparés à Sofia : le 1er décembre 2026 (pas d\'inversion thermique) et le 2 décembre 2026 (forte inversion thermique). Les températures minimales nocturnes sont modélisées à partir de 5 stations météo officielles et du relief (modèle numérique de terrain Copernicus 30 m). Les polluants (NO2, PM10) sont estimés à 8 h, heure de Sofia, à partir des stations de mesure de l\'Agence européenne pour l\'environnement. Les surfaces colorées sont des estimations, pas des mesures. Attention : seulement deux jours, avec le chauffage, le vent et le trafic non contrôlés. La carte montre une situation, elle ne prouve pas à elle seule un lien de cause à effet.';
+        };
+        abstract.addTo(map);
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_FonddecarteESRITopo_0');
+        map.getPane('pane_FonddecarteESRITopo_0').style.zIndex = 400;
+        var layer_FonddecarteESRITopo_0 = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+            pane: 'pane_FonddecarteESRITopo_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 19
+        });
+        layer_FonddecarteESRITopo_0;
+        map.addLayer(layer_FonddecarteESRITopo_0);
+        function pop_StationsdemesuredelairEEA_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Date_locale'] !== null ? autolinker.link(String(feature.properties['Date_locale']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Heure_locale'] !== null ? autolinker.link(String(feature.properties['Heure_locale']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Code_EEA'] !== null ? autolinker.link(String(feature.properties['Code_EEA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Nom_probable_a_verifier'] !== null ? autolinker.link(String(feature.properties['Nom_probable_a_verifier']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Longitude'] !== null ? autolinker.link(String(feature.properties['Longitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Latitude'] !== null ? autolinker.link(String(feature.properties['Latitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Altitude_MNS_m'] !== null ? autolinker.link(String(feature.properties['Altitude_MNS_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Type_station'] !== null ? autolinker.link(String(feature.properties['Type_station']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Zone'] !== null ? autolinker.link(String(feature.properties['Zone']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NO2_ugm3'] !== null ? autolinker.link(String(feature.properties['NO2_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['O3_ugm3'] !== null ? autolinker.link(String(feature.properties['O3_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['SO2_ugm3'] !== null ? autolinker.link(String(feature.properties['SO2_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PM10_ugm3'] !== null ? autolinker.link(String(feature.properties['PM10_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PM25_ugm3'] !== null ? autolinker.link(String(feature.properties['PM25_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CO_mgm3'] !== null ? autolinker.link(String(feature.properties['CO_mgm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['C6H6_ugm3'] !== null ? autolinker.link(String(feature.properties['C6H6_ugm3']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Remarques'] !== null ? autolinker.link(String(feature.properties['Remarques']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Utilise_pour_les_rasters'] !== null ? autolinker.link(String(feature.properties['Utilise_pour_les_rasters']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_StationsdemesuredelairEEA_1_0() {
+            return {
+                pane: 'pane_StationsdemesuredelairEEA_1',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(152,125,183,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_StationsdemesuredelairEEA_1');
+        map.getPane('pane_StationsdemesuredelairEEA_1').style.zIndex = 401;
+        map.getPane('pane_StationsdemesuredelairEEA_1').style['mix-blend-mode'] = 'normal';
+        var layer_StationsdemesuredelairEEA_1 = new L.geoJson(json_StationsdemesuredelairEEA_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_StationsdemesuredelairEEA_1',
+            layerName: 'layer_StationsdemesuredelairEEA_1',
+            pane: 'pane_StationsdemesuredelairEEA_1',
+            onEachFeature: pop_StationsdemesuredelairEEA_1,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_StationsdemesuredelairEEA_1_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_StationsdemesuredelairEEA_1);
+        map.createPane('pane_DiffrencePM10capteurscitoyens2dcmoins1erdc_2');
+        map.getPane('pane_DiffrencePM10capteurscitoyens2dcmoins1erdc_2').style.zIndex = 402;
+        var img_DiffrencePM10capteurscitoyens2dcmoins1erdc_2 = 'data/DiffrencePM10capteurscitoyens2dcmoins1erdc_2.png';
+        var img_bounds_DiffrencePM10capteurscitoyens2dcmoins1erdc_2 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_DiffrencePM10capteurscitoyens2dcmoins1erdc_2 = new L.imageOverlay(img_DiffrencePM10capteurscitoyens2dcmoins1erdc_2,
+                                              img_bounds_DiffrencePM10capteurscitoyens2dcmoins1erdc_2,
+                                              {pane: 'pane_DiffrencePM10capteurscitoyens2dcmoins1erdc_2'});
+        bounds_group.addLayer(layer_DiffrencePM10capteurscitoyens2dcmoins1erdc_2);
+        map.createPane('pane_PM108h2dccapteurscitoyens_3');
+        map.getPane('pane_PM108h2dccapteurscitoyens_3').style.zIndex = 403;
+        var img_PM108h2dccapteurscitoyens_3 = 'data/PM108h2dccapteurscitoyens_3.png';
+        var img_bounds_PM108h2dccapteurscitoyens_3 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_PM108h2dccapteurscitoyens_3 = new L.imageOverlay(img_PM108h2dccapteurscitoyens_3,
+                                              img_bounds_PM108h2dccapteurscitoyens_3,
+                                              {pane: 'pane_PM108h2dccapteurscitoyens_3'});
+        bounds_group.addLayer(layer_PM108h2dccapteurscitoyens_3);
+        map.createPane('pane_PM108h1erdccapteurscitoyens_4');
+        map.getPane('pane_PM108h1erdccapteurscitoyens_4').style.zIndex = 404;
+        var img_PM108h1erdccapteurscitoyens_4 = 'data/PM108h1erdccapteurscitoyens_4.png';
+        var img_bounds_PM108h1erdccapteurscitoyens_4 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_PM108h1erdccapteurscitoyens_4 = new L.imageOverlay(img_PM108h1erdccapteurscitoyens_4,
+                                              img_bounds_PM108h1erdccapteurscitoyens_4,
+                                              {pane: 'pane_PM108h1erdccapteurscitoyens_4'});
+        bounds_group.addLayer(layer_PM108h1erdccapteurscitoyens_4);
+        map.createPane('pane_DiffrencePM252dcmoins1erdc_5');
+        map.getPane('pane_DiffrencePM252dcmoins1erdc_5').style.zIndex = 405;
+        var img_DiffrencePM252dcmoins1erdc_5 = 'data/DiffrencePM252dcmoins1erdc_5.png';
+        var img_bounds_DiffrencePM252dcmoins1erdc_5 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_DiffrencePM252dcmoins1erdc_5 = new L.imageOverlay(img_DiffrencePM252dcmoins1erdc_5,
+                                              img_bounds_DiffrencePM252dcmoins1erdc_5,
+                                              {pane: 'pane_DiffrencePM252dcmoins1erdc_5'});
+        bounds_group.addLayer(layer_DiffrencePM252dcmoins1erdc_5);
+        map.createPane('pane_PM258h2dccapteurscitoyens_6');
+        map.getPane('pane_PM258h2dccapteurscitoyens_6').style.zIndex = 406;
+        var img_PM258h2dccapteurscitoyens_6 = 'data/PM258h2dccapteurscitoyens_6.png';
+        var img_bounds_PM258h2dccapteurscitoyens_6 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_PM258h2dccapteurscitoyens_6 = new L.imageOverlay(img_PM258h2dccapteurscitoyens_6,
+                                              img_bounds_PM258h2dccapteurscitoyens_6,
+                                              {pane: 'pane_PM258h2dccapteurscitoyens_6'});
+        bounds_group.addLayer(layer_PM258h2dccapteurscitoyens_6);
+        map.createPane('pane_PM258h1erdccapteurscitoyens_7');
+        map.getPane('pane_PM258h1erdccapteurscitoyens_7').style.zIndex = 407;
+        var img_PM258h1erdccapteurscitoyens_7 = 'data/PM258h1erdccapteurscitoyens_7.png';
+        var img_bounds_PM258h1erdccapteurscitoyens_7 = [[42.40669272103492,22.879311959260917],[42.94275591212055,23.848825778212138]];
+        var layer_PM258h1erdccapteurscitoyens_7 = new L.imageOverlay(img_PM258h1erdccapteurscitoyens_7,
+                                              img_bounds_PM258h1erdccapteurscitoyens_7,
+                                              {pane: 'pane_PM258h1erdccapteurscitoyens_7'});
+        bounds_group.addLayer(layer_PM258h1erdccapteurscitoyens_7);
+        map.createPane('pane_BenzneC6H68h2dc_8');
+        map.getPane('pane_BenzneC6H68h2dc_8').style.zIndex = 408;
+        var img_BenzneC6H68h2dc_8 = 'data/BenzneC6H68h2dc_8.png';
+        var img_bounds_BenzneC6H68h2dc_8 = [[42.62726804150658,23.229389617841903],[42.70975212547756,23.43838401466026]];
+        var layer_BenzneC6H68h2dc_8 = new L.imageOverlay(img_BenzneC6H68h2dc_8,
+                                              img_bounds_BenzneC6H68h2dc_8,
+                                              {pane: 'pane_BenzneC6H68h2dc_8'});
+        bounds_group.addLayer(layer_BenzneC6H68h2dc_8);
+        map.createPane('pane_BenzneC6H68h1erdc_9');
+        map.getPane('pane_BenzneC6H68h1erdc_9').style.zIndex = 409;
+        var img_BenzneC6H68h1erdc_9 = 'data/BenzneC6H68h1erdc_9.png';
+        var img_bounds_BenzneC6H68h1erdc_9 = [[42.62726804150658,23.229389617841903],[42.70975212547756,23.43838401466026]];
+        var layer_BenzneC6H68h1erdc_9 = new L.imageOverlay(img_BenzneC6H68h1erdc_9,
+                                              img_bounds_BenzneC6H68h1erdc_9,
+                                              {pane: 'pane_BenzneC6H68h1erdc_9'});
+        bounds_group.addLayer(layer_BenzneC6H68h1erdc_9);
+        map.createPane('pane_PM108h2dcstationsofficielles_10');
+        map.getPane('pane_PM108h2dcstationsofficielles_10').style.zIndex = 410;
+        var img_PM108h2dcstationsofficielles_10 = 'data/PM108h2dcstationsofficielles_10.png';
+        var img_bounds_PM108h2dcstationsofficielles_10 = [[42.638065064696136,23.229775311518853],[42.76104446405182,23.440394979807042]];
+        var layer_PM108h2dcstationsofficielles_10 = new L.imageOverlay(img_PM108h2dcstationsofficielles_10,
+                                              img_bounds_PM108h2dcstationsofficielles_10,
+                                              {pane: 'pane_PM108h2dcstationsofficielles_10'});
+        bounds_group.addLayer(layer_PM108h2dcstationsofficielles_10);
+        map.createPane('pane_PM108h1erdcstationsofficielles_11');
+        map.getPane('pane_PM108h1erdcstationsofficielles_11').style.zIndex = 411;
+        var img_PM108h1erdcstationsofficielles_11 = 'data/PM108h1erdcstationsofficielles_11.png';
+        var img_bounds_PM108h1erdcstationsofficielles_11 = [[42.62726804150658,23.229389617841903],[42.761044464051864,23.44039497980703]];
+        var layer_PM108h1erdcstationsofficielles_11 = new L.imageOverlay(img_PM108h1erdcstationsofficielles_11,
+                                              img_bounds_PM108h1erdcstationsofficielles_11,
+                                              {pane: 'pane_PM108h1erdcstationsofficielles_11'});
+        bounds_group.addLayer(layer_PM108h1erdcstationsofficielles_11);
+        map.createPane('pane_OzoneO38h2dc_12');
+        map.getPane('pane_OzoneO38h2dc_12').style.zIndex = 412;
+        var img_OzoneO38h2dc_12 = 'data/OzoneO38h2dc_12.png';
+        var img_bounds_OzoneO38h2dc_12 = [[42.6056739237545,23.205471679448266],[42.761494960980095,23.440394979807056]];
+        var layer_OzoneO38h2dc_12 = new L.imageOverlay(img_OzoneO38h2dc_12,
+                                              img_bounds_OzoneO38h2dc_12,
+                                              {pane: 'pane_OzoneO38h2dc_12'});
+        bounds_group.addLayer(layer_OzoneO38h2dc_12);
+        map.createPane('pane_OzoneO38h1erdc_13');
+        map.getPane('pane_OzoneO38h1erdc_13').style.zIndex = 413;
+        var img_OzoneO38h1erdc_13 = 'data/OzoneO38h1erdc_13.png';
+        var img_bounds_OzoneO38h1erdc_13 = [[42.6056739237545,23.205471679448266],[42.761494960980095,23.440394979807056]];
+        var layer_OzoneO38h1erdc_13 = new L.imageOverlay(img_OzoneO38h1erdc_13,
+                                              img_bounds_OzoneO38h1erdc_13,
+                                              {pane: 'pane_OzoneO38h1erdc_13'});
+        bounds_group.addLayer(layer_OzoneO38h1erdc_13);
+        map.createPane('pane_NO28h2dc_14');
+        map.getPane('pane_NO28h2dc_14').style.zIndex = 414;
+        var img_NO28h2dc_14 = 'data/NO28h2dc_14.png';
+        var img_bounds_NO28h2dc_14 = [[42.6056739237545,23.205471679448266],[42.761494960980095,23.440394979807056]];
+        var layer_NO28h2dc_14 = new L.imageOverlay(img_NO28h2dc_14,
+                                              img_bounds_NO28h2dc_14,
+                                              {pane: 'pane_NO28h2dc_14'});
+        bounds_group.addLayer(layer_NO28h2dc_14);
+        map.createPane('pane_NO28h1erdc_15');
+        map.getPane('pane_NO28h1erdc_15').style.zIndex = 415;
+        var img_NO28h1erdc_15 = 'data/NO28h1erdc_15.png';
+        var img_bounds_NO28h1erdc_15 = [[42.6056739237545,23.205471679448266],[42.761494960980095,23.440394979807056]];
+        var layer_NO28h1erdc_15 = new L.imageOverlay(img_NO28h1erdc_15,
+                                              img_bounds_NO28h1erdc_15,
+                                              {pane: 'pane_NO28h1erdc_15'});
+        bounds_group.addLayer(layer_NO28h1erdc_15);
+        function pop_Stationsmtoofficielles2dc_16(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Nom'] !== null ? autolinker.link(String(feature.properties['Nom']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Code'] !== null ? autolinker.link(String(feature.properties['Code']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Reseau'] !== null ? autolinker.link(String(feature.properties['Reseau']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Zone'] !== null ? autolinker.link(String(feature.properties['Zone']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Longitude'] !== null ? autolinker.link(String(feature.properties['Longitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Latitude'] !== null ? autolinker.link(String(feature.properties['Latitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Altitude_m'] !== null ? autolinker.link(String(feature.properties['Altitude_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmin_01dec_C'] !== null ? autolinker.link(String(feature.properties['Tmin_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmin_02dec_C'] !== null ? autolinker.link(String(feature.properties['Tmin_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['T8h_01dec_C'] !== null ? autolinker.link(String(feature.properties['T8h_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['T8h_02dec_C'] !== null ? autolinker.link(String(feature.properties['T8h_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmax_01dec_C'] !== null ? autolinker.link(String(feature.properties['Tmax_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmax_02dec_C'] !== null ? autolinker.link(String(feature.properties['Tmax_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Remarque'] !== null ? autolinker.link(String(feature.properties['Remarque']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Altitude_MNS_m'] !== null ? autolinker.link(String(feature.properties['Altitude_MNS_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Stationsmtoofficielles2dc_16_0(feature) {
+            if (feature.properties['Tmin_02dec_C'] >= -30.000000 && feature.properties['Tmin_02dec_C'] <= -17.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(129,15,124,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_02dec_C'] >= -17.000000 && feature.properties['Tmin_02dec_C'] <= -15.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(136,86,167,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_02dec_C'] >= -15.000000 && feature.properties['Tmin_02dec_C'] <= -13.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(140,150,198,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_02dec_C'] >= -13.000000 && feature.properties['Tmin_02dec_C'] <= -11.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(158,188,218,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_02dec_C'] >= -11.000000 && feature.properties['Tmin_02dec_C'] <= -9.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(191,211,230,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_02dec_C'] >= -9.000000 && feature.properties['Tmin_02dec_C'] <= -5.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles2dc_16',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(237,248,251,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_Stationsmtoofficielles2dc_16');
+        map.getPane('pane_Stationsmtoofficielles2dc_16').style.zIndex = 416;
+        map.getPane('pane_Stationsmtoofficielles2dc_16').style['mix-blend-mode'] = 'normal';
+        var layer_Stationsmtoofficielles2dc_16 = new L.geoJson(json_Stationsmtoofficielles2dc_16, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Stationsmtoofficielles2dc_16',
+            layerName: 'layer_Stationsmtoofficielles2dc_16',
+            pane: 'pane_Stationsmtoofficielles2dc_16',
+            onEachFeature: pop_Stationsmtoofficielles2dc_16,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_Stationsmtoofficielles2dc_16_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_Stationsmtoofficielles2dc_16);
+        map.createPane('pane_Tempratureminimale2dcforteinversion_17');
+        map.getPane('pane_Tempratureminimale2dcforteinversion_17').style.zIndex = 417;
+        var img_Tempratureminimale2dcforteinversion_17 = 'data/Tempratureminimale2dcforteinversion_17.png';
+        var img_bounds_Tempratureminimale2dcforteinversion_17 = [[42.37917253119111,22.832237218248476],[43.010752512096026,23.877411938430747]];
+        var layer_Tempratureminimale2dcforteinversion_17 = new L.imageOverlay(img_Tempratureminimale2dcforteinversion_17,
+                                              img_bounds_Tempratureminimale2dcforteinversion_17,
+                                              {pane: 'pane_Tempratureminimale2dcforteinversion_17'});
+        bounds_group.addLayer(layer_Tempratureminimale2dcforteinversion_17);
+        map.createPane('pane_SofiaAltitudeCopernicus30m_18');
+        map.getPane('pane_SofiaAltitudeCopernicus30m_18').style.zIndex = 418;
+        var img_SofiaAltitudeCopernicus30m_18 = 'data/SofiaAltitudeCopernicus30m_18.png';
+        var img_bounds_SofiaAltitudeCopernicus30m_18 = [[42.37917253119111,22.832237218248476],[43.010752512096026,23.877411938430747]];
+        var layer_SofiaAltitudeCopernicus30m_18 = new L.imageOverlay(img_SofiaAltitudeCopernicus30m_18,
+                                              img_bounds_SofiaAltitudeCopernicus30m_18,
+                                              {pane: 'pane_SofiaAltitudeCopernicus30m_18'});
+        bounds_group.addLayer(layer_SofiaAltitudeCopernicus30m_18);
+        map.createPane('pane_Tempratureminimale1erdcsansinversion_19');
+        map.getPane('pane_Tempratureminimale1erdcsansinversion_19').style.zIndex = 419;
+        var img_Tempratureminimale1erdcsansinversion_19 = 'data/Tempratureminimale1erdcsansinversion_19.png';
+        var img_bounds_Tempratureminimale1erdcsansinversion_19 = [[42.37917253119111,22.832237218248476],[43.010752512096026,23.877411938430747]];
+        var layer_Tempratureminimale1erdcsansinversion_19 = new L.imageOverlay(img_Tempratureminimale1erdcsansinversion_19,
+                                              img_bounds_Tempratureminimale1erdcsansinversion_19,
+                                              {pane: 'pane_Tempratureminimale1erdcsansinversion_19'});
+        bounds_group.addLayer(layer_Tempratureminimale1erdcsansinversion_19);
+        function pop_Stationsmtoofficielles1erdc_20(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Nom'] !== null ? autolinker.link(String(feature.properties['Nom']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Code'] !== null ? autolinker.link(String(feature.properties['Code']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Reseau'] !== null ? autolinker.link(String(feature.properties['Reseau']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Zone'] !== null ? autolinker.link(String(feature.properties['Zone']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Longitude'] !== null ? autolinker.link(String(feature.properties['Longitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Latitude'] !== null ? autolinker.link(String(feature.properties['Latitude']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Altitude_m'] !== null ? autolinker.link(String(feature.properties['Altitude_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmin_01dec_C'] !== null ? autolinker.link(String(feature.properties['Tmin_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmin_02dec_C'] !== null ? autolinker.link(String(feature.properties['Tmin_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['T8h_01dec_C'] !== null ? autolinker.link(String(feature.properties['T8h_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['T8h_02dec_C'] !== null ? autolinker.link(String(feature.properties['T8h_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmax_01dec_C'] !== null ? autolinker.link(String(feature.properties['Tmax_01dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Tmax_02dec_C'] !== null ? autolinker.link(String(feature.properties['Tmax_02dec_C']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Remarque'] !== null ? autolinker.link(String(feature.properties['Remarque']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Altitude_MNS_m'] !== null ? autolinker.link(String(feature.properties['Altitude_MNS_m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Stationsmtoofficielles1erdc_20_0(feature) {
+            if (feature.properties['Tmin_01dec_C'] >= -30.000000 && feature.properties['Tmin_01dec_C'] <= -17.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(129,15,124,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_01dec_C'] >= -17.000000 && feature.properties['Tmin_01dec_C'] <= -15.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(136,86,167,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_01dec_C'] >= -15.000000 && feature.properties['Tmin_01dec_C'] <= -13.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(140,150,198,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_01dec_C'] >= -13.000000 && feature.properties['Tmin_01dec_C'] <= -11.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(158,188,218,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_01dec_C'] >= -11.000000 && feature.properties['Tmin_01dec_C'] <= -9.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(191,211,230,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['Tmin_01dec_C'] >= -9.000000 && feature.properties['Tmin_01dec_C'] <= -5.000000 ) {
+                return {
+                pane: 'pane_Stationsmtoofficielles1erdc_20',
+                radius: 8.4,
+                opacity: 1,
+                color: 'rgba(34,34,34,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(237,248,251,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_Stationsmtoofficielles1erdc_20');
+        map.getPane('pane_Stationsmtoofficielles1erdc_20').style.zIndex = 420;
+        map.getPane('pane_Stationsmtoofficielles1erdc_20').style['mix-blend-mode'] = 'normal';
+        var layer_Stationsmtoofficielles1erdc_20 = new L.geoJson(json_Stationsmtoofficielles1erdc_20, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Stationsmtoofficielles1erdc_20',
+            layerName: 'layer_Stationsmtoofficielles1erdc_20',
+            pane: 'pane_Stationsmtoofficielles1erdc_20',
+            onEachFeature: pop_Stationsmtoofficielles1erdc_20,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_Stationsmtoofficielles1erdc_20_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_Stationsmtoofficielles1erdc_20);
+        var overlaysTree = [
+        {label: '<b>Températures minimales de la nuit (modélisées)</b>',  selectAllCheckbox: true, children: [
+            {label: 'Stations météo officielles, 1er déc.<br /><table><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_19à17C0.png" /></td><td>-19 à -17 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_17à15C1.png" /></td><td>-17 à -15 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_15à13C2.png" /></td><td>-15 à -13 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_13à11C3.png" /></td><td>-13 à -11 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_11à9C4.png" /></td><td>-11 à -9 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles1erdc_20_9à7C5.png" /></td><td>-9 à -7 °C</td></tr></table>', layer: layer_Stationsmtoofficielles1erdc_20},
+            {label: 'Température minimale 1er déc. (sans inversion)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#810f7c;border:1px solid #666;"></span></td><td>-19 à -17 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#8856a7;border:1px solid #666;"></span></td><td>-17 à -15 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#8c96c6;border:1px solid #666;"></span></td><td>-15 à -13 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#9ebcda;border:1px solid #666;"></span></td><td>-13 à -11 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#bfd3e6;border:1px solid #666;"></span></td><td>-11 à -9 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#edf8fb;border:1px solid #666;"></span></td><td>-9 à -7 °C</td></tr></table>', layer: layer_Tempratureminimale1erdcsansinversion_19},
+            {label: "Sofia – Altitude Copernicus 30 m", layer: layer_SofiaAltitudeCopernicus30m_18},
+            {label: 'Température minimale 2 déc. (forte inversion)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#810f7c;border:1px solid #666;"></span></td><td>-19 à -17 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#8856a7;border:1px solid #666;"></span></td><td>-17 à -15 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#8c96c6;border:1px solid #666;"></span></td><td>-15 à -13 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#9ebcda;border:1px solid #666;"></span></td><td>-13 à -11 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#bfd3e6;border:1px solid #666;"></span></td><td>-11 à -9 °C</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#edf8fb;border:1px solid #666;"></span></td><td>-9 à -7 °C</td></tr></table>', layer: layer_Tempratureminimale2dcforteinversion_17},]},
+            {label: 'Stations météo officielles, 2 déc.<br /><table><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_19à17C0.png" /></td><td>-19 à -17 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_17à15C1.png" /></td><td>-17 à -15 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_15à13C2.png" /></td><td>-15 à -13 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_13à11C3.png" /></td><td>-13 à -11 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_11à9C4.png" /></td><td>-11 à -9 °C</td></tr><tr><td style="text-align: center;"><img src="legend/Stationsmtoofficielles2dc_16_9à7C5.png" /></td><td>-9 à -7 °C</td></tr></table>', layer: layer_Stationsmtoofficielles2dc_16},
+        {label: '<b>Pollution de l’air à 8 h (estimée)</b>',  selectAllCheckbox: true, children: [
+            {label: 'NO2 à 8 h, 1er déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>40 à 60 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>60 à 80 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 80 µg/m³</td></tr></table>', layer: layer_NO28h1erdc_15},
+            {label: 'NO2 à 8 h, 2 déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>40 à 60 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>60 à 80 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 80 µg/m³</td></tr></table>', layer: layer_NO28h2dc_14},
+            {label: 'Ozone (O3) à 8 h, 1er déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f0f9e8;border:1px solid #666;"></span></td><td>0 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#bae4bc;border:1px solid #666;"></span></td><td>20 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#7bccc4;border:1px solid #666;"></span></td><td>40 à 60 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#43a2ca;border:1px solid #666;"></span></td><td>60 à 80 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#0868ac;border:1px solid #666;"></span></td><td>80 à 100 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#084081;border:1px solid #666;"></span></td><td>> 100 µg/m³</td></tr></table>', layer: layer_OzoneO38h1erdc_13},
+            {label: 'Ozone (O3) à 8 h, 2 déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f0f9e8;border:1px solid #666;"></span></td><td>0 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#bae4bc;border:1px solid #666;"></span></td><td>20 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#7bccc4;border:1px solid #666;"></span></td><td>40 à 60 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#43a2ca;border:1px solid #666;"></span></td><td>60 à 80 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#0868ac;border:1px solid #666;"></span></td><td>80 à 100 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#084081;border:1px solid #666;"></span></td><td>> 100 µg/m³</td></tr></table>', layer: layer_OzoneO38h2dc_12},
+            {label: 'PM10 à 8 h, 1er déc. (stations officielles)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 30 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>30 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>40 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 50 µg/m³</td></tr></table>', layer: layer_PM108h1erdcstationsofficielles_11},
+            {label: 'PM10 à 8 h, 2 déc. (stations officielles)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 30 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>30 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>40 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 50 µg/m³</td></tr></table>', layer: layer_PM108h2dcstationsofficielles_10},
+            {label: 'Benzène (C6H6) à 8 h, 1er déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 0.5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>0.5 à 1 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>1 à 2 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>2 à 3 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>3 à 4 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 4 µg/m³</td></tr></table>', layer: layer_BenzneC6H68h1erdc_9},
+            {label: 'Benzène (C6H6) à 8 h, 2 déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 0.5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>0.5 à 1 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>1 à 2 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>2 à 3 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>3 à 4 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 4 µg/m³</td></tr></table>', layer: layer_BenzneC6H68h2dc_8},
+            {label: 'PM2,5 à 8 h, 1er déc. (capteurs citoyens)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffd4;border:1px solid #666;"></span></td><td>0 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed98e;border:1px solid #666;"></span></td><td>5 à 15 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fe9929;border:1px solid #666;"></span></td><td>15 à 25 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#d95f0e;border:1px solid #666;"></span></td><td>25 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#993404;border:1px solid #666;"></span></td><td>plus de 50 µg/m³</td></tr></table>', layer: layer_PM258h1erdccapteurscitoyens_7},
+            {label: 'PM2,5 à 8 h, 2 déc. (capteurs citoyens)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffd4;border:1px solid #666;"></span></td><td>0 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed98e;border:1px solid #666;"></span></td><td>5 à 15 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fe9929;border:1px solid #666;"></span></td><td>15 à 25 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#d95f0e;border:1px solid #666;"></span></td><td>25 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#993404;border:1px solid #666;"></span></td><td>plus de 50 µg/m³</td></tr></table>', layer: layer_PM258h2dccapteurscitoyens_6},
+            {label: 'Différence PM2,5 : 2 déc. moins 1er déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#2166ac;border:1px solid #666;"></span></td><td>baisse de plus de 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#92c5de;border:1px solid #666;"></span></td><td>baisse de 2 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f0f0f0;border:1px solid #666;"></span></td><td>stable (-2 à +2 µg/m³)</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fddbc7;border:1px solid #666;"></span></td><td>hausse de 2 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f4a582;border:1px solid #666;"></span></td><td>hausse de 5 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#d6604d;border:1px solid #666;"></span></td><td>hausse de 10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#b2182b;border:1px solid #666;"></span></td><td>hausse de plus de 20 µg/m³</td></tr></table>', layer: layer_DiffrencePM252dcmoins1erdc_5},
+            {label: 'PM10 à 8 h, 1er déc. (capteurs citoyens)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 30 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>30 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>40 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 50 µg/m³</td></tr></table>', layer: layer_PM108h1erdccapteurscitoyens_4},
+            {label: 'PM10 à 8 h, 2 déc. (capteurs citoyens)<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#ffffb2;border:1px solid #666;"></span></td><td>0 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fed976;border:1px solid #666;"></span></td><td>10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#feb24c;border:1px solid #666;"></span></td><td>20 à 30 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fd8d3c;border:1px solid #666;"></span></td><td>30 à 40 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#e31a1c;border:1px solid #666;"></span></td><td>40 à 50 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#800026;border:1px solid #666;"></span></td><td>> 50 µg/m³</td></tr></table>', layer: layer_PM108h2dccapteurscitoyens_3},
+            {label: 'Différence PM10 (capteurs citoyens) : 2 déc. moins 1er déc.<br /><table><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#2166ac;border:1px solid #666;"></span></td><td>baisse de plus de 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#92c5de;border:1px solid #666;"></span></td><td>baisse de 2 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f0f0f0;border:1px solid #666;"></span></td><td>stable (-2 à +2 µg/m³)</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#fddbc7;border:1px solid #666;"></span></td><td>hausse de 2 à 5 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#f4a582;border:1px solid #666;"></span></td><td>hausse de 5 à 10 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#d6604d;border:1px solid #666;"></span></td><td>hausse de 10 à 20 µg/m³</td></tr><tr><td style="text-align: center;"><span style="display:inline-block;width:16px;height:12px;background:#b2182b;border:1px solid #666;"></span></td><td>hausse de plus de 20 µg/m³</td></tr></table>', layer: layer_DiffrencePM10capteurscitoyens2dcmoins1erdc_2},]},
+        {label: '<b>Stations</b>',  selectAllCheckbox: true, children: [
+            {label: '<img src="legend/StationsdemesuredelairEEA_1.png" /> Stations de mesure de l\'air (EEA)', layer: layer_StationsdemesuredelairEEA_1},]},
+            {label: "Fond de carte ESRI Topo", layer: layer_FonddecarteESRITopo_0, radioGroup: 'bm' },]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: false, 
+        });
+        lay.addTo(map);
+		document.addEventListener("DOMContentLoaded", function() {
+            // set new Layers List height which considers toggle icon
+            function newLayersListHeight() {
+                var layerScrollbarElement = document.querySelector('.leaflet-control-layers-scrollbar');
+                if (layerScrollbarElement) {
+                    var layersListElement = document.querySelector('.leaflet-control-layers-list');
+                    var originalHeight = layersListElement.style.height 
+                        || window.getComputedStyle(layersListElement).height;
+                    var newHeight = parseFloat(originalHeight) - 50;
+                    layersListElement.style.height = newHeight + 'px';
+                }
+            }
+            var isLayersListExpanded = true;
+            var controlLayersElement = document.querySelector('.leaflet-control-layers');
+            var toggleLayerControl = document.querySelector('.leaflet-control-layers-toggle');
+            // toggle Collapsed/Expanded and apply new Layers List height
+            toggleLayerControl.addEventListener('click', function() {
+                if (isLayersListExpanded) {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                } else {
+                    controlLayersElement.classList.add('leaflet-control-layers-expanded');
+                }
+                isLayersListExpanded = !isLayersListExpanded;
+                newLayersListHeight()
+            });	
+			// apply new Layers List height if toggle layerstree
+			if (controlLayersElement) {
+				controlLayersElement.addEventListener('click', function(event) {
+					var toggleLayerHeaderPointer = event.target.closest('.leaflet-layerstree-header-pointer span');
+					if (toggleLayerHeaderPointer) {
+						newLayersListHeight();
+					}
+				});
+			}
+            // Collapsed/Expanded at Start to apply new height
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            // Collapsed touch/small screen
+            var isSmallScreen = window.innerWidth < 650;
+            if (isSmallScreen) {
+                setTimeout(function() {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                    isLayersListExpanded = !isLayersListExpanded;
+                }, 500);
+            }  
+        });       
+        setBounds();
+        var i = 0;
+        layer_StationsdemesuredelairEEA_1.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((exp_label_StationsdemesuredelairEEA_1_eval_expression(context) !== null?String('<div style="color: #000000; font-size: 9pt; font-family: \'MS Shell Dlg 2\', sans-serif;">' + exp_label_StationsdemesuredelairEEA_1_eval_expression(context)).replace(/\\n/g, '<br>') + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_StationsdemesuredelairEEA_1'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        var i = 0;
+        layer_Stationsmtoofficielles2dc_16.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((exp_label_Stationsmtoofficielles2dc_16_eval_expression(context) !== null?String('<div style="color: #000000; font-size: 9pt; font-family: \'MS Shell Dlg 2\', sans-serif;">' + exp_label_Stationsmtoofficielles2dc_16_eval_expression(context)).replace(/\\n/g, '<br>') + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_Stationsmtoofficielles2dc_16'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        var i = 0;
+        layer_Stationsmtoofficielles1erdc_20.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((exp_label_Stationsmtoofficielles1erdc_20_eval_expression(context) !== null?String('<div style="color: #000000; font-size: 9pt; font-family: \'MS Shell Dlg 2\', sans-serif;">' + exp_label_Stationsmtoofficielles1erdc_20_eval_expression(context)).replace(/\\n/g, '<br>') + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_Stationsmtoofficielles1erdc_20'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        L.ImageOverlay.include({
+            getBounds: function () {
+                return this._bounds;
+            }
+        });
+        resetLabels([layer_StationsdemesuredelairEEA_1,layer_Stationsmtoofficielles2dc_16,layer_Stationsmtoofficielles1erdc_20]);
+        map.on("zoomend", function(){
+            resetLabels([layer_StationsdemesuredelairEEA_1,layer_Stationsmtoofficielles2dc_16,layer_Stationsmtoofficielles1erdc_20]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_StationsdemesuredelairEEA_1,layer_Stationsmtoofficielles2dc_16,layer_Stationsmtoofficielles1erdc_20]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_StationsdemesuredelairEEA_1,layer_Stationsmtoofficielles2dc_16,layer_Stationsmtoofficielles1erdc_20]);
+        });
+        </script>        
+    </body>
+</html>
